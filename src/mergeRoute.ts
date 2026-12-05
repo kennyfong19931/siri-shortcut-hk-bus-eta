@@ -22,68 +22,68 @@ const DISTANCE_THRESHOLD_STOP_SPECIAL = new Map<string, number>([
     ['轉車站', 200],
     ['口岸', 1000],
     ['南山三屋村', 190], // added for NLB 1
-    ['秀雅道遊樂場 (KT532)', 175], // added for KMB 13
-    ['石崗菜站 (YL726)', 160], // added for KMB 251B
-    ['灰沙圍 (YL353)', 160], // added for KMB 268B
-    ['深水埗(欽州街) (SS971)', 160], // added for KMB 270D
-    ['如心廣場巴士總站 (TW954)', 200], // added for KMB 278P
-    ['深水埗欽州街 (SS486)', 200], // added for KMB 286D
+    ['秀雅道遊樂場', 175], // added for KMB 13
+    ['石崗菜站', 160], // added for KMB 251B
+    ['灰沙圍', 160], // added for KMB 268B
+    ['深水埗(欽州街)', 160], // added for KMB 270D
+    ['如心廣場巴士總站', 200], // added for KMB 278P
+    ['深水埗欽州街', 200], // added for KMB 286D
     ['逸東邨福逸樓', 160], // added for NLB 37
     ['東環', 190], // added for NLB 37M
-    ['御天峰 (TW201)', 480], //added for KMB 52X
-    ['啟德郵輪碼頭 (KA900)', 200], //added for KMB 5R
+    ['御天峰', 480], //added for KMB 52X
+    ['啟德郵輪碼頭', 200], //added for KMB 5R
     ['中央圖書館', 160], //added for KMB 601
     ['順安邨安逸樓, 利安道', 160], // added for CTB 619
-    ['清水灣第一灘 (SK480)', 160], // added for KMB 91
+    ['清水灣第一灘', 160], // added for KMB 91
     ['碩門邨', 160], // added for CTB 980A
     ['港澳碼頭', 200], // added for KMB 980X
     ['咖啡灣', 200], // added for MTR K51
     ['東華三院馬振玉中學(近朗善邨)', 210], // added for MTR K74
     ['天瑞', 170], // added for MTR K74
-    ['雲滙 (PA206)', 150], // added for KMB 272A
-    ['香港科學園 (PA112)', 150], // added for KMB 272A
+    ['雲滙', 150], // added for KMB 272A
+    ['香港科學園', 150], // added for KMB 272A
 ]);
 const RETURN_FIRST_STOP_MATCH = [
-    { company: COMPANY.KMB.CODE, stop: '城門隧道轉車站 (TW300)' },
-    { company: COMPANY.KMB.CODE, stop: '屯門公路轉車站 (TM750)' },
-    { company: COMPANY.KMB.CODE, stop: '機場地面運輸中心 (CL900)' },
+    { company: COMPANY.KMB.CODE, stop: '城門隧道轉車站' },
+    { company: COMPANY.KMB.CODE, stop: '屯門公路轉車站' },
+    { company: COMPANY.KMB.CODE, stop: '機場地面運輸中心' },
     { company: COMPANY.KMB.CODE, stop: '機場地面運輸中心 (落客站)' },
     { company: COMPANY.CTB.CODE, route: '113', stop: '彩虹邨碧海樓, 彩虹邨通道' },
-    { company: COMPANY.KMB.CODE, route: '13D', stop: '維港灣 (MK250)' },
+    { company: COMPANY.KMB.CODE, route: '13D', stop: '維港灣' },
     { company: COMPANY.CTB.CODE, route: '14', stop: '聖士提反書院, 東頭灣道' },
     { company: COMPANY.CTB.CODE, route: '14', stop: '大潭水塘 (北), 大潭道' },
     { company: COMPANY.CTB.CODE, route: '260', stop: '聖士提反書院, 東頭灣道' },
-    { company: COMPANY.KMB.CODE, route: '269B', stop: '天晴邨晴雲樓 (TN252)' },
-    { company: COMPANY.KMB.CODE, route: '26M', stop: '和樂邨 (KT535)' },
-    { company: COMPANY.KMB.CODE, route: '69C', stop: '天晴邨晴雲樓 (TN252)' },
-    { company: COMPANY.KMB.CODE, route: '273S', stop: '粉嶺站轉車站-蓬瀛仙館 (ND398)' },
-    { company: COMPANY.KMB.CODE, route: '297', stop: '新都城二期 (TK925)' },
-    { company: COMPANY.KMB.CODE, route: '30', stop: '下葵涌分科診所 (KW300)' },
-    { company: COMPANY.KMB.CODE, route: '35A', stop: '石排街石歡樓 (KW209)' },
-    { company: COMPANY.KMB.CODE, route: '35X', stop: '石排街石歡樓 (KW209)' },
+    { company: COMPANY.KMB.CODE, route: '269B', stop: '天晴邨晴雲樓' },
+    { company: COMPANY.KMB.CODE, route: '26M', stop: '和樂邨' },
+    { company: COMPANY.KMB.CODE, route: '69C', stop: '天晴邨晴雲樓' },
+    { company: COMPANY.KMB.CODE, route: '273S', stop: '粉嶺站轉車站-蓬瀛仙館' },
+    { company: COMPANY.KMB.CODE, route: '297', stop: '新都城二期' },
+    { company: COMPANY.KMB.CODE, route: '30', stop: '下葵涌分科診所' },
+    { company: COMPANY.KMB.CODE, route: '35A', stop: '石排街石歡樓' },
+    { company: COMPANY.KMB.CODE, route: '35X', stop: '石排街石歡樓' },
     { company: COMPANY.NLB.CODE, route: '37', stop: '滿東邨' },
-    { company: COMPANY.KMB.CODE, route: '40B', stop: '下葵涌分科診所 (KW300)' },
-    { company: COMPANY.KMB.CODE, route: '52X', stop: '御天峰 (TW201)' },
-    { company: COMPANY.KMB.CODE, route: '53', stop: '御天峰 (TW201)' },
+    { company: COMPANY.KMB.CODE, route: '40B', stop: '下葵涌分科診所' },
+    { company: COMPANY.KMB.CODE, route: '52X', stop: '御天峰' },
+    { company: COMPANY.KMB.CODE, route: '53', stop: '御天峰' },
     { company: COMPANY.CTB.CODE, route: '6', stop: '聖士提反書院, 東頭灣道' },
     { company: COMPANY.CTB.CODE, route: '63', stop: '聖士提反書院, 東頭灣道' },
     { company: COMPANY.CTB.CODE, route: '6X', stop: '聖士提反書院, 東頭灣道' },
     { company: COMPANY.CTB.CODE, route: '73', stop: '聖士提反書院, 東頭灣道' },
     { company: COMPANY.CTB.CODE, route: '76', stop: '勿地臣街, 禮頓道' },
     { company: COMPANY.CTB.CODE, route: '797', stop: 'MEGA Plus 數據中心, 環保大道' },
-    { company: COMPANY.KMB.CODE, route: '81', stop: '美林邨 (TA732)' },
+    { company: COMPANY.KMB.CODE, route: '81', stop: '美林邨' },
     { company: COMPANY.CTB.CODE, route: '81A', stop: '賽西湖大廈, 寶馬山道' },
     { company: COMPANY.CTB.CODE, route: '85A', stop: '賽西湖大廈, 寶馬山道' },
     { company: COMPANY.CTB.CODE, route: '85P', stop: '賽西湖大廈, 寶馬山道' },
-    { company: COMPANY.KMB.CODE, route: '91M', stop: '新都城二期 (TK925)' },
-    { company: COMPANY.KMB.CODE, route: '93A', stop: '新都城二期 (TK925)' },
-    { company: COMPANY.KMB.CODE, route: '93K', stop: '新都城二期 (TK925)' },
-    { company: COMPANY.KMB.CODE, route: '93M', stop: '英明苑 (TK443)' },
-    { company: COMPANY.KMB.CODE, route: '93P', stop: '新都城二期 (TK925)' },
-    { company: COMPANY.KMB.CODE, route: 'N252', stop: '御天峰 (TW201)' },
+    { company: COMPANY.KMB.CODE, route: '91M', stop: '新都城二期' },
+    { company: COMPANY.KMB.CODE, route: '93A', stop: '新都城二期' },
+    { company: COMPANY.KMB.CODE, route: '93P', stop: '新都城二期' },
+    { company: COMPANY.KMB.CODE, route: '93M', stop: '英明苑' },
+    { company: COMPANY.KMB.CODE, route: '93P', stop: '新都城二期' },
+    { company: COMPANY.KMB.CODE, route: 'N252', stop: '御天峰' },
     { company: COMPANY.MTR.CODE, route: 'K74', stop: '天水圍市中心' },
     { company: COMPANY.MTR.CODE, route: 'K74', stop: '天頌苑頌棋閣' },
-    { company: COMPANY.KMB.CODE, route: 'NA41', stop: '雲叠花園 (TA546)' },
+    { company: COMPANY.KMB.CODE, route: 'NA41', stop: '雲疊花園' },
 ];
 const SKIP_STOP_MATCH = [{ company: COMPANY.MTR.CODE, route: 'K14', stop: '新達廣場' }];
 /* Choose regular route when multiple route is avaliable */
@@ -128,6 +128,7 @@ const MATCH_ROUTE_OVERRIDE = [
     { company: COMPANY.CTB.CODE, route: '70', ignore: ['經'] },
     { company: COMPANY.CTB.CODE, route: '722', ignore: ['中環碼頭'] },
     { company: COMPANY.CTB.CODE, route: '73', count: 4, ignore: ['赤柱監獄', '華富'] },
+    { company: COMPANY.KMB.CODE, route: '73D', count: 3 },
     { company: COMPANY.KMB.CODE, route: '74K', scoreMultiplier: 2 },
     { company: COMPANY.CTB.CODE, route: '720', ignore: ['循環線'] },
     { company: COMPANY.CTB.CODE, route: '720A', count: 4, ignore: ['畢打街'] },
