@@ -8,7 +8,7 @@ on:
         default: false
         type: boolean
   schedule:
-    - cron: '0 9 * * *'
+    - cron: '12 9 * * *'
 jobs:
   update:
     name: Update Spatial Data

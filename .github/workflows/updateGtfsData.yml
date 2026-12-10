@@ -2,7 +2,7 @@ name: Update GTFS Data
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 10 * * *'
+    - cron: '12 10 * * *'
 jobs:
   update:
     name: Update GTFS Data
