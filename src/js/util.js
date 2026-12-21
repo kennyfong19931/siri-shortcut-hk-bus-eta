@@ -417,262 +417,370 @@ export function getPageWidth() {
     );
 }
 
-function computeDeflections(xy) {
+function toXYProj(coords) {
+    const n = coords.length;
+    let sumLat = 0;
+    let lon0 = coords[0][0];
+    let lat0 = 0;
+    for (const p of coords) sumLat += p[1];
+    lat0 = sumLat / n;
+    const kx = 111320 * Math.cos((lat0 * Math.PI) / 180);
+    const ky = 110540;
+    const xy = coords.map((p) => [(p[0] - lon0) * kx, (p[1] - lat0) * ky]);
+    return { xy, proj: { lon0, lat0, kx, ky } };
+}
+
+function fromXY(pt, proj) {
+    return [proj.lon0 + pt[0] / proj.kx, proj.lat0 + pt[1] / proj.ky];
+}
+
+function dist(a, b) {
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+function bearing(a, b) {
+    return ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180) / Math.PI + 360) % 360;
+}
+
+function angleDiff(b1, b2) {
+    let d = (b2 - b1 + 180) % 360;
+    if (d < 0) d += 360;
+    return d - 180;
+}
+
+function pointToLineSigned(p, a, b) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    if (length < 1e-9) return { perp: 0, along: 0 };
+    const cross = dx * (p[1] - a[1]) - dy * (p[0] - a[0]);
+    const dot = dx * (p[0] - a[0]) + dy * (p[1] - a[1]);
+    return { perp: cross / length, along: dot / length };
+}
+
+function pointToSegDist(p, a, b) {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lengthSq = dx * dx + dy * dy;
+    if (lengthSq < 1e-12) return dist(p, a);
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lengthSq));
+    return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+function lineIntersection(a1, a2, b1, b2) {
+    const dax = a2[0] - a1[0];
+    const day = a2[1] - a1[1];
+    const dbx = b2[0] - b1[0];
+    const dby = b2[1] - b1[1];
+    const denom = dax * dby - day * dbx;
+    if (Math.abs(denom) < 1e-9) return null;
+    const t = ((b1[0] - a1[0]) * dby - (b1[1] - a1[1]) * dbx) / denom;
+    const u = ((b1[0] - a1[0]) * day - (b1[1] - a1[1]) * dax) / denom;
+    return { pt: [a1[0] + t * dax, a1[1] + t * day], t, u };
+}
+
+function collapseMicroSteps(xy, minLen = 0.5) {
+    if (xy.length < 3 || minLen <= 0) return xy.slice();
+    const out = [xy[0]];
+    for (let i = 1; i < xy.length - 1; i++) {
+        if (dist(out[out.length - 1], xy[i]) >= minLen) out.push(xy[i]);
+    }
+    out.push(xy[xy.length - 1]);
+    return out;
+}
+
+function mainRoadRunBefore(xy, idx, colTol = 10) {
+    if (idx < 1) return { len: 0, brg: null };
+    const bRef = bearing(xy[idx - 1], xy[idx]);
+    let total = dist(xy[idx - 1], xy[idx]);
+    let k = idx - 1;
+    while (k > 0) {
+        if (Math.abs(angleDiff(bearing(xy[k - 1], xy[k]), bRef)) <= colTol) {
+            total += dist(xy[k - 1], xy[k]);
+            k--;
+        } else break;
+    }
+    return { len: total, brg: bRef };
+}
+
+function mainRoadRunAfter(xy, idx, colTol = 10) {
     const n = xy.length;
-    const segs = [];
-    const lens = [];
-    for (let i = 0; i < n - 1; i++) {
-        const dx = xy[i + 1][0] - xy[i][0];
-        const dy = xy[i + 1][1] - xy[i][1];
-        segs.push([dx, dy]);
-        lens.push(Math.hypot(dx, dy) || 1e-6);
+    if (idx >= n - 1) return { len: 0, brg: null };
+    const bRef = bearing(xy[idx], xy[idx + 1]);
+    let total = dist(xy[idx], xy[idx + 1]);
+    let k = idx + 1;
+    while (k < n - 1) {
+        if (Math.abs(angleDiff(bRef, bearing(xy[k], xy[k + 1]))) <= colTol) {
+            total += dist(xy[k], xy[k + 1]);
+            k++;
+        } else break;
     }
-    const deflections = new Array(n).fill(0);
-    for (let i = 1; i < n - 1; i++) {
-        const v1 = segs[i - 1];
-        const v2 = segs[i];
-        const l1 = lens[i - 1];
-        const l2 = lens[i];
-        const dot = (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2);
-        const det = (v1[0] * v2[1] - v1[1] * v2[0]) / (l1 * l2);
-        deflections[i] = Math.atan2(det, Math.min(1.0, Math.max(-1.0, dot))) * (180 / Math.PI);
-    }
-    return { deflections, segs, lens };
+    return { len: total, brg: bRef };
 }
 
-function projectPointOntoSegment(p, a, b) {
-    const vx = b[0] - a[0];
-    const vy = b[1] - a[1];
-    const denom = vx * vx + vy * vy;
-    if (denom < 1e-12) return [p[0], p[1]];
-    const t = ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / denom;
-    return [a[0] + t * vx, a[1] + t * vy];
+function simplifySharpTurns(xy, cfg) {
+    let pts = xy.slice();
+    const events = [];
+    let i = 1;
+    while (i < pts.length - 2) {
+        const before = mainRoadRunBefore(pts, i, cfg.colTol);
+        if (before.len < cfg.turnMinRoadLen) {
+            i++;
+            continue;
+        }
+
+        const entryDefl = Math.abs(angleDiff(before.brg, bearing(pts[i], pts[i + 1])));
+        if (entryDefl < 10) {
+            i++;
+            continue;
+        }
+
+        let best = null;
+        const maxJ = Math.min(pts.length - 2, i + cfg.maxCornerSpan);
+        for (let j = i + 2; j <= maxJ; j++) {
+            const after = mainRoadRunAfter(pts, j, cfg.colTol);
+            if (after.len < cfg.turnMinRoadLen) continue;
+
+            const turnAngle = Math.abs(angleDiff(before.brg, after.brg));
+            if (turnAngle < cfg.minTurnDeg || turnAngle > cfg.maxTurnDeg) continue;
+
+            let clusterPath = 0;
+            for (let k = i; k < j; k++) clusterPath += dist(pts[k], pts[k + 1]);
+            if (clusterPath > cfg.maxClusterPath) continue;
+
+            const defls = [];
+            for (let k = i; k <= j; k++) {
+                defls.push(angleDiff(bearing(pts[k - 1], pts[k]), bearing(pts[k], pts[k + 1])));
+            }
+            const allPos = defls.every((d) => d > 0);
+            const allNeg = defls.every((d) => d < 0);
+            if ((allPos || allNeg) && Math.max(...defls.map(Math.abs)) < 35) continue;
+
+            const inter = lineIntersection(pts[i - 1], pts[i], pts[j], pts[j + 1]);
+            if (!inter) continue;
+            if (inter.t <= 0.05 || inter.u >= 0.95) continue;
+
+            const dI = dist(pts[i], inter.pt);
+            const dJ = dist(inter.pt, pts[j]);
+            if (dI > cfg.maxCornerDist || dJ > cfg.maxCornerDist) continue;
+
+            let maxDev = 0;
+            for (let k = i; k <= j; k++) {
+                const da = pointToSegDist(pts[k], pts[i - 1], inter.pt);
+                const db = pointToSegDist(pts[k], inter.pt, pts[j + 1]);
+                maxDev = Math.max(maxDev, Math.min(da, db));
+            }
+            if (maxDev > cfg.maxArmDev) continue;
+
+            const score = maxDev + 0.1 * (dI + dJ);
+            if (!best || score < best.score) {
+                best = { score, j, corner: inter.pt, turnAngle, maxDev };
+            }
+        }
+
+        if (best) {
+            const newMid = [];
+            if (dist(pts[i], best.corner) > 2) newMid.push(pts[i]);
+            newMid.push(best.corner);
+            if (dist(best.corner, pts[best.j]) > 2) newMid.push(pts[best.j]);
+
+            if (newMid.length <= best.j - i + 1) {
+                const removed = pts.slice(i, best.j + 1);
+                events.push({
+                    i,
+                    j: best.j,
+                    turnAngle: best.turnAngle,
+                    maxDev: best.maxDev,
+                    corner: best.corner,
+                    removed,
+                });
+                pts = pts.slice(0, i).concat(newMid, pts.slice(best.j + 1));
+                i += newMid.length;
+                continue;
+            }
+        }
+        i++;
+    }
+    return { pts, events };
 }
 
-function straightenSharpTurns(coords, params) {
-    const pts = coords.map((p) => [...p]);
-    const n = pts.length;
-    if (n < 4 || !params.enableStage1) return { pts, replaced: [] };
+function removeBumps(xy, cfg) {
+    let pts = xy.slice();
+    const events = [];
+    let i = 1;
+    while (i < pts.length - 2) {
+        const before = mainRoadRunBefore(pts, i, cfg.colTol);
+        if (before.len < cfg.minRoadLen) {
+            i++;
+            continue;
+        }
 
-    const lat0 = pts.reduce((acc, p) => acc + p[1], 0) / n;
-    const scale_x = 111320 * Math.cos((lat0 * Math.PI) / 180);
-    const scale_y = 110574;
-    const xy = pts.map((p) => [(p[0] - pts[0][0]) * scale_x, (p[1] - pts[0][1]) * scale_y]);
-    const { deflections, segs, lens } = computeDeflections(xy);
-    const replaced = [];
+        const entryDefl = angleDiff(before.brg, bearing(pts[i], pts[i + 1]));
+        if (Math.abs(entryDefl) < cfg.minEntryDefl) {
+            i++;
+            continue;
+        }
+        const bumpSign = entryDefl > 0 ? 1 : -1;
 
-    for (let c = 1; c < n - 1; c++) {
-        const ang_c = Math.abs(deflections[c]);
-        if (ang_c >= params.minCornerAngle && ang_c <= 165.0) {
-            // Check if temporary bus bay
-            let is_bus_bay = false;
-            const u_in = [segs[c - 1][0] / lens[c - 1], segs[c - 1][1] / lens[c - 1]];
-            for (let f = c + 2; f < Math.min(c + 7, segs.length); f++) {
-                const u_f = [segs[f][0] / lens[f], segs[f][1] / lens[f]];
-                if (u_in[0] * u_f[0] + u_in[1] * u_f[1] > 0.88) {
-                    is_bus_bay = true;
+        let best = null;
+        const maxJ = Math.min(pts.length - 2, i + cfg.maxDrop + 1);
+        for (let j = i + 2; j <= maxJ; j++) {
+            const after = mainRoadRunAfter(pts, j, cfg.colTol);
+            if (after.len < cfg.minRoadLen) continue;
+
+            const exitDefl = angleDiff(bearing(pts[j - 1], pts[j]), after.brg);
+            if (Math.abs(exitDefl) < cfg.minEntryDefl) continue;
+            if ((exitDefl > 0 ? 1 : -1) !== bumpSign) continue;
+
+            const roadDiff = Math.abs(angleDiff(before.brg, after.brg));
+            if (roadDiff > cfg.roadAlignDeg) continue;
+
+            const bridgeLength = dist(pts[i], pts[j]);
+            if (bridgeLength < 2 || bridgeLength > cfg.maxBridgeLen) continue;
+            const bridgeBearing = bearing(pts[i], pts[j]);
+            const kinkIn = Math.abs(angleDiff(before.brg, bridgeBearing));
+            const kinkOut = Math.abs(angleDiff(bridgeBearing, after.brg));
+            if (kinkIn > cfg.bridgeAlignDeg || kinkOut > cfg.bridgeAlignDeg) continue;
+
+            let hasOpposite = false;
+            for (let k = i + 1; k < j; k++) {
+                const d = angleDiff(bearing(pts[k - 1], pts[k]), bearing(pts[k], pts[k + 1]));
+                if (d * bumpSign < -cfg.minEntryDefl * 0.8) {
+                    hasOpposite = true;
                     break;
                 }
             }
-            if (is_bus_bay) continue;
+            if (!hasOpposite) continue;
 
-            // Pre-turn kink
-            if (c >= 2) {
-                const chord = [xy[c][0] - xy[c - 2][0], xy[c][1] - xy[c - 2][1]];
-                const chord_len = Math.hypot(chord[0], chord[1]);
-                if (chord_len > 1.0) {
-                    const u = [chord[0] / chord_len, chord[1] / chord_len];
-                    const diff = [xy[c - 1][0] - xy[c - 2][0], xy[c - 1][1] - xy[c - 2][1]];
-                    const cross = Math.abs(diff[0] * u[1] - diff[1] * u[0]);
-                    if (
-                        cross >= 0.5 &&
-                        cross <= params.maxJogOffset &&
-                        Math.abs(deflections[c - 1]) >= params.kinkThresh
-                    ) {
-                        const old_p = [...pts[c - 1]];
-                        pts[c - 1] = projectPointOntoSegment(pts[c - 1], pts[c - 2], pts[c]);
-                        replaced.push({
-                            idx: c - 1,
-                            oldPt: old_p,
-                            newPt: [...pts[c - 1]],
-                            reason: `Pre-turn kink before ${ang_c.toFixed(1)}° turn`,
-                        });
-                    }
+            const devs = [];
+            let projOk = true;
+            let prevT = -2;
+            for (let k = i + 1; k < j; k++) {
+                const { perp, along } = pointToLineSigned(pts[k], pts[i], pts[j]);
+                if (along < -2 || along > bridgeLength + 2 || along < prevT - 1.5) {
+                    projOk = false;
+                    break;
                 }
+                prevT = along;
+                devs.push(perp);
             }
+            if (!projOk) continue;
 
-            // Post-turn kink
-            if (c <= n - 3) {
-                const chord = [xy[c + 2][0] - xy[c][0], xy[c + 2][1] - xy[c][1]];
-                const chord_len = Math.hypot(chord[0], chord[1]);
-                if (chord_len > 1.0) {
-                    const u = [chord[0] / chord_len, chord[1] / chord_len];
-                    const diff = [xy[c + 1][0] - xy[c][0], xy[c + 1][1] - xy[c][1]];
-                    const cross = Math.abs(diff[0] * u[1] - diff[1] * u[0]);
-                    if (
-                        cross >= 0.5 &&
-                        cross <= params.maxJogOffset &&
-                        Math.abs(deflections[c + 1]) >= params.kinkThresh
-                    ) {
-                        const old_p = [...pts[c + 1]];
-                        pts[c + 1] = projectPointOntoSegment(pts[c + 1], pts[c], pts[c + 2]);
-                        replaced.push({
-                            idx: c + 1,
-                            oldPt: old_p,
-                            newPt: [...pts[c + 1]],
-                            reason: `Post-turn kink after ${ang_c.toFixed(1)}° turn`,
-                        });
-                    }
-                }
+            const absDevs = devs.map(Math.abs);
+            const minDev = Math.min(...absDevs);
+            const peakDev = Math.max(...absDevs);
+            if (minDev < cfg.minPtOffset || peakDev < cfg.minPeakOffset || peakDev > cfg.maxPeakOffset) continue;
+
+            const allPos = devs.every((d) => d > 0);
+            const allNeg = devs.every((d) => d < 0);
+            if (!allPos && !allNeg) continue;
+
+            const maxKink = Math.max(kinkIn, kinkOut);
+            const score = maxKink + 0.5 * roadDiff;
+            if (!best || score < best.score) {
+                best = { score, j, peakDev, roadDiff, maxKink };
             }
         }
-    }
-    return { pts, replaced };
-}
 
-function removeRamps(coords, params) {
-    const pts = coords.map((p) => [...p]);
-    const n = pts.length;
-    if (n < 5 || !params.enableStage2) return { pts, dropped: [] };
-
-    const lat0 = pts.reduce((acc, p) => acc + p[1], 0) / n;
-    const scale_x = 111320 * Math.cos((lat0 * Math.PI) / 180);
-    const scale_y = 110574;
-    const xy = pts.map((p) => [(p[0] - pts[0][0]) * scale_x, (p[1] - pts[0][1]) * scale_y]);
-    const { deflections, segs, lens } = computeDeflections(xy);
-    const droppedIndices = new Set();
-
-    let i = 1;
-    while (i < n - 2) {
-        if (Math.abs(deflections[i]) >= params.entryTurnAngle) {
-            const candidates = {};
-            for (let pts_drop of [2, 3, 4, 5, 6]) {
-                const j = i + pts_drop + 1;
-                if (j >= n) continue;
-                const chord = [xy[j][0] - xy[i][0], xy[j][1] - xy[i][1]];
-                const chord_len = Math.hypot(chord[0], chord[1]);
-                if (chord_len < 1.0) continue;
-                const u = [chord[0] / chord_len, chord[1] / chord_len];
-
-                const v_in = [segs[i - 1][0] / lens[i - 1], segs[i - 1][1] / lens[i - 1]];
-                const dot_in = Math.min(1.0, Math.max(-1.0, v_in[0] * u[0] + v_in[1] * u[1]));
-                const det_in = v_in[0] * u[1] - v_in[1] * u[0];
-                const ang_in = Math.abs(Math.atan2(det_in, dot_in) * (180 / Math.PI));
-
-                let ang_out = 0.0;
-                if (j < segs.length) {
-                    const v_out = [segs[j][0] / lens[j], segs[j][1] / lens[j]];
-                    const dot_out = Math.min(1.0, Math.max(-1.0, u[0] * v_out[0] + u[1] * v_out[1]));
-                    const det_out = u[0] * v_out[1] - u[1] * v_out[0];
-                    ang_out = Math.abs(Math.atan2(det_out, dot_out) * (180 / Math.PI));
-                }
-
-                let max_dev = 0;
-                for (let k = i + 1; k < j; k++) {
-                    const diff = [xy[k][0] - xy[i][0], xy[k][1] - xy[i][1]];
-                    const cross = Math.abs(diff[0] * u[1] - diff[1] * u[0]);
-                    if (cross > max_dev) max_dev = cross;
-                }
-
-                if (
-                    ang_in <= params.bridgeAngle &&
-                    ang_out <= params.bridgeAngle &&
-                    max_dev >= 1.0 &&
-                    max_dev <= params.maxDeviation
-                ) {
-                    candidates[pts_drop] = { j, residual: ang_in + ang_out, max_dev };
-                }
-            }
-
-            let chosen_j = null;
-            if (Object.keys(candidates).length > 0) {
-                // Progressive collinearity matching for 3, 4, 5, 6 points:
-                if (candidates[3] && candidates[3].residual < 1.0) {
-                    chosen_j = candidates[3].j;
-                } else if (
-                    candidates[4] &&
-                    candidates[4].residual < 1.0 &&
-                    (!candidates[3] || candidates[3].residual >= 1.2)
-                ) {
-                    chosen_j = candidates[4].j;
-                } else if (
-                    candidates[5] &&
-                    candidates[5].residual < 1.0 &&
-                    (!candidates[4] || candidates[4].residual >= 1.2)
-                ) {
-                    chosen_j = candidates[5].j;
-                } else if (
-                    candidates[6] &&
-                    candidates[6].residual < 1.0 &&
-                    (!candidates[5] || candidates[5].residual >= 1.2)
-                ) {
-                    chosen_j = candidates[6].j;
-                } else if (
-                    candidates[4] &&
-                    candidates[4].residual <= 2.5 &&
-                    (!candidates[3] || candidates[3].residual > candidates[4].residual)
-                ) {
-                    chosen_j = candidates[4].j;
-                } else if (candidates[3] && candidates[3].residual <= 2.5) {
-                    chosen_j = candidates[3].j;
-                } else if (candidates[6] && candidates[6].residual <= 2.5) {
-                    chosen_j = candidates[6].j;
-                } else {
-                    const sorted = Object.values(candidates).sort((a, b) => a.residual - b.residual);
-                    chosen_j = sorted[0].j;
-                }
-            }
-
-            if (chosen_j !== null) {
-                for (let k = i + 1; k < chosen_j; k++) droppedIndices.add(k);
-                i = chosen_j;
-            } else {
-                i++;
-            }
+        if (best) {
+            const droppedPts = pts.slice(i + 1, best.j);
+            events.push({
+                i,
+                j: best.j,
+                droppedCount: droppedPts.length,
+                peakDev: best.peakDev,
+                roadDiff: best.roadDiff,
+                maxKink: best.maxKink,
+                droppedPts,
+            });
+            pts = pts.slice(0, i + 1).concat(pts.slice(best.j));
+            i++;
         } else {
             i++;
         }
     }
-
-    const cleaned = pts.filter((_, idx) => !droppedIndices.has(idx));
-    return { pts: cleaned, dropped: Array.from(droppedIndices) };
+    return { pts, events };
 }
 
 export function processFullGeometry(coordinates) {
-    const params = {
-        enableStage1: true,
-        minCornerAngle: 35,
-        kinkThresh: 12,
-        maxJogOffset: 4.5,
-        enableStage2: true,
-        entryTurnAngle: 14,
-        bridgeAngle: 8,
-        maxDeviation: 8.5,
+    const cfg = {
+        enableTurns: true,
+        enableBumps: true,
+        microEps: 0.5,
+        colTol: 10,
+        minTurnDeg: 45,
+        maxTurnDeg: 135,
+        turnMinRoadLen: 12,
+        maxCornerSpan: 6,
+        maxCornerDist: 35,
+        maxArmDev: 12,
+        maxClusterPath: 55,
+        maxDrop: 10,
+        roadAlignDeg: 18,
+        bridgeAlignDeg: 12,
+        minRoadLen: 8,
+        minEntryDefl: 12,
+        minPtOffset: 0.5,
+        minPeakOffset: 1,
+        maxPeakOffset: 15,
+        maxBridgeLen: 80,
     };
 
     let totalOrig = 0;
     let totalClean = 0;
     let totalProjected = 0;
     let totalRemoved = 0;
-
     const allModifications = [];
     const newLines = [];
+
     for (let sIdx = 0; sIdx < coordinates.length; sIdx++) {
-        const orig = coordinates[sIdx];
+        const orig = coordinates[sIdx] || [];
         totalOrig += orig.length;
-        // Stage 1: Corridor Bus Bay Removal
-        const s2 = removeRamps(orig, params);
-        totalRemoved += s2.dropped.length;
-        // Stage 2: Sharp Angle Straightening
-        const s1 = straightenSharpTurns(s2.pts, params);
-        totalProjected += s1.replaced.length;
-        newLines.push(s1.pts);
-        totalClean += s1.pts.length;
-        allModifications.push({ segIdx: sIdx + 1, replaced: s1.replaced, dropped: s2.dropped, orig });
+
+        if (orig.length < 4) {
+            newLines.push(orig);
+            totalClean += orig.length;
+            allModifications.push({ segIdx: sIdx + 1, replaced: [], dropped: [], orig });
+            continue;
+        }
+
+        const { xy, proj } = toXYProj(orig);
+        let pts = collapseMicroSteps(xy, cfg.microEps);
+        let turnEvents = [];
+        let bumpEvents = [];
+
+        if (cfg.enableTurns) {
+            const result = simplifySharpTurns(pts, cfg);
+            pts = result.pts;
+            turnEvents = result.events;
+        }
+        if (cfg.enableBumps) {
+            const result = removeBumps(pts, cfg);
+            pts = result.pts;
+            bumpEvents = result.events;
+        }
+
+        const cleaned = pts.map((pt) => fromXY(pt, proj));
+        newLines.push(cleaned);
+        totalClean += cleaned.length;
+        totalProjected += turnEvents.length;
+        for (const event of bumpEvents) totalRemoved += event.droppedCount;
+
+        allModifications.push({
+            segIdx: sIdx + 1,
+            replaced: turnEvents.map((event) => ({
+                idx: event.i,
+                oldPt: fromXY(event.removed[0], proj),
+                newPt: fromXY(event.corner, proj),
+                reason: `Sharp ${event.turnAngle.toFixed(1)}° turn`,
+            })),
+            dropped: bumpEvents.flatMap((event) => event.droppedPts.map((pt) => fromXY(pt, proj))),
+            orig,
+        });
     }
 
     return {
-        newLines: newLines,
+        newLines,
         stats: { totalOrig, totalClean, totalProjected, totalRemoved },
         modifications: allModifications,
     };
