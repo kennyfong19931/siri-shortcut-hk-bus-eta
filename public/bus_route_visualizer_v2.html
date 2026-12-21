@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HK Bus Route Cleaner &amp; Visualizer (Main-Road Comparison Algo)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card: #131c31;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: row; overflow: hidden; }
+
+    #sidebar {
+      width: 390px;
+      min-width: 320px;
+      max-width: 100%;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    #map-wrap {
+      flex: 1;
+      height: 100vh;
+      position: relative;
+      min-width: 0;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      background: #0b1120;
+    }
+
+    @media (max-width: 820px) {
+      body { flex-direction: column; height: auto; overflow-y: auto; }
+      #sidebar { width: 100%; height: auto; max-height: none; border-right: none; border-bottom: 1px solid var(--border); }
+      #map-wrap { width: 100%; height: 520px; }
+      #map { height: 520px; }
+    }
+
+    .header {
+      padding: 16px 18px;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+    }
+    .header h1 { font-size: 1.05rem; font-weight: 700; color: var(--accent); letter-spacing: -0.01em; }
+    .header p { font-size: 0.76rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+
+    .section { padding: 14px 18px; border-bottom: 1px solid var(--border); }
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+    }
+    .badge {
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; }
+    .field input[type="text"], .field input[type="number"], .field select {
+      width: 100%;
+      padding: 7px 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.82rem;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 0.15s, border-color 0.15s;
+      color: var(--text);
+      background: #334155;
+    }
+    .btn:hover { background: #475569; }
+    .btn-primary { background: var(--primary); width: 100%; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: #059669; width: 100%; }
+    .btn-success:hover { background: #047857; }
+    .btn-sm { padding: 5px 8px; font-size: 0.72rem; }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-row > * { flex: 1; }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    .toggle-row input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+    .slider-group { margin-bottom: 10px; }
+    .slider-group:last-child { margin-bottom: 0; }
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      margin-bottom: 3px;
+    }
+    .slider-label span:first-child { color: #cbd5e1; }
+    .slider-label span:last-child { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type="range"] {
+      width: 100%;
+      height: 5px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .stat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+    .stat-val { font-size: 1rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+    .stat-lbl { font-size: 0.67rem; color: var(--muted); margin-top: 2px; }
+
+    .status { font-size: 0.75rem; margin-top: 8px; min-height: 18px; line-height: 1.35; }
+    .status.info { color: var(--accent); }
+    .status.ok { color: #4ade80; }
+    .status.err { color: #fb7185; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-size: 0.7rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+
+    .log-list {
+      max-height: 190px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .log-item {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--amber);
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 0.72rem;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .log-item.turn { border-left-color: var(--emerald); }
+    .log-item:hover { border-color: var(--accent); }
+    .log-tag {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .log-tag.bump { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .log-tag.turn { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+
+    .map-overlay {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 900;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.73rem;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 175px;
+    }
+    .overlay-title { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.05em; }
+    .layer-item { display: flex; align-items: center; gap: 7px; cursor: pointer; color: #e2e8f0; }
+    .layer-item input { accent-color: var(--accent); cursor: pointer; }
+    .swatch-line { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
+    .swatch-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  </style>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="header">
+      <h1>HK Bus Route Cleaner (v3)</h1>
+      <p>From-scratch main-road comparison: removes bumps only when main road before &amp; after align; protects roundabouts &amp; curves; simplifies sharp turns.</p>
+    </div>
+
+    <!-- 1. Data Source -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">1. CSDI WFS Data Source</span>
+        <span class="badge">FB_ROUTE_LINE</span>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="routeId">ROUTE_ID</label>
+          <input type="text" id="routeId" value="1001" placeholder="e.g. 1001" />
+        </div>
+        <div class="field">
+          <label for="routeSeq">ROUTE_SEQ</label>
+          <input type="text" id="routeSeq" value="1" placeholder="e.g. 1" />
+        </div>
+      </div>
+      <button class="btn btn-primary" id="fetchBtn" type="button">Fetch from CSDI &amp; Process</button>
+      <div class="btn-row">
+        <button class="btn btn-sm" id="loadSampleBtn" type="button">Preloaded 1001</button>
+        <label class="btn btn-sm" style="cursor:pointer;">
+          Upload GeoJSON
+          <input type="file" id="fileInput" accept=".json,.geojson" style="display:none;" />
+        </label>
+      </div>
+      <div id="statusMsg" class="status info">Ready.</div>
+    </div>
+
+    <!-- 2. Pass 1: Sharp Turn Simplification -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">2. Sharp Turn Simplification</span>
+        <span class="badge">Pass 1</span>
+      </div>
+      <label class="toggle-row">
+        <span>Enable Sharp Turn Simplification</span>
+        <input type="checkbox" id="enableTurns" checked />
+      </label>
+      <div class="slider-group">
+        <div class="slider-label"><span>Min Turn Angle</span><span id="valMinTurn">45°</span></div>
+        <input type="range" id="minTurnDeg" min="30" max="75" step="1" value="45" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Max Turn Angle</span><span id="valMaxTurn">135°</span></div>
+        <input type="range" id="maxTurnDeg" min="110" max="160" step="1" value="135" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Max Corner Cluster Span (pts)</span><span id="valCornerSpan">6</span></div>
+        <input type="range" id="maxCornerSpan" min="2" max="8" step="1" value="6" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Max Arm Deviation (m)</span><span id="valArmDev">12 m</span></div>
+        <input type="range" id="maxArmDev" min="4" max="20" step="1" value="12" />
+      </div>
+    </div>
+
+    <!-- 3. Pass 2: Main-Road Bump Removal -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">3. Main-Road Bump Removal</span>
+        <span class="badge">Pass 2</span>
+      </div>
+      <label class="toggle-row">
+        <span>Enable Bump Removal</span>
+        <input type="checkbox" id="enableBumps" checked />
+      </label>
+      <div class="slider-group">
+        <div class="slider-label"><span>Max Dropped Bump Points</span><span id="valMaxDrop">6</span></div>
+        <input type="range" id="maxDrop" min="1" max="8" step="1" value="6" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Main-Road Before/After Align</span><span id="valRoadAlign">12°</span></div>
+        <input type="range" id="roadAlignDeg" min="2" max="25" step="1" value="12" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Bridge Collinearity Limit</span><span id="valBridgeAlign">10°</span></div>
+        <input type="range" id="bridgeAlignDeg" min="2" max="20" step="1" value="10" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Min Main-Road Support Length</span><span id="valMinRoadLen">16 m</span></div>
+        <input type="range" id="minRoadLen" min="8" max="30" step="1" value="16" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Min Entry/Exit Deflection</span><span id="valMinEntry">12°</span></div>
+        <input type="range" id="minEntryDefl" min="5" max="30" step="1" value="12" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Max Bump Lateral Depth</span><span id="valMaxPeak">12 m</span></div>
+        <input type="range" id="maxPeakOffset" min="3" max="20" step="1" value="12" />
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-sm" id="resetBtn" type="button">Reset Defaults</button>
+        <button class="btn btn-success btn-sm" id="downloadBtn" type="button">Download Cleaned GeoJSON</button>
+      </div>
+    </div>
+
+    <!-- 4. Results & Quick Inspection -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">4. Results &amp; Event Log</span>
+        <span class="badge" id="routeLabel">Route 1001</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-val" id="statVerts">0 → 0</div>
+          <div class="stat-lbl">Vertices</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="statBumps" style="color:var(--amber);">0</div>
+          <div class="stat-lbl">Bumps Removed</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="statTurns" style="color:var(--emerald);">0</div>
+          <div class="stat-lbl">Sharp Turns</div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:10px;">
+        <div style="font-size:0.7rem;color:var(--muted);margin-bottom:5px;">Route 1001 Verification Checkpoints:</div>
+        <div class="chips" id="bookmarkChips">
+          <button type="button" class="chip" data-lat="22.34335" data-lng="114.18931" data-zoom="18">Seg 3 Roundabout</button>
+          <button type="button" class="chip" data-lat="22.34057" data-lng="114.18938" data-zoom="18">Seg 3 Bay &amp; Pt 48</button>
+          <button type="button" class="chip" data-lat="22.33245" data-lng="114.18720" data-zoom="18">Seg 8 Ramp+Turn</button>
+          <button type="button" class="chip" data-lat="22.30536" data-lng="114.17165" data-zoom="18">Seg 21 Bay</button>
+          <button type="button" class="chip" data-lat="22.29468" data-lng="114.17241" data-zoom="18">Seg 24 Turn</button>
+        </div>
+      </div>
+
+      <div id="eventLog" class="log-list"></div>
+    </div>
+  </aside>
+
+  <main id="map-wrap">
+    <div id="map"></div>
+    <div class="map-overlay">
+      <div class="overlay-title">Basemap</div>
+      <div class="field" style="margin-bottom:4px;">
+        <select id="basemapSelect" aria-label="Basemap">
+          <option value="street" selected>地形圖</option>
+          <option value="sat">影像地圖</option>
+        </select>
+      </div>
+      <div class="overlay-title" style="margin-top:2px;">Layers</div>
+      <label class="layer-item">
+        <input type="checkbox" id="showOrig" checked />
+        <span class="swatch-line" style="background:#f43f5e;"></span>
+        <span>Original Route</span>
+      </label>
+      <label class="layer-item">
+        <input type="checkbox" id="showClean" checked />
+        <span class="swatch-line" style="background:#38bdf8;"></span>
+        <span>Cleaned Route</span>
+      </label>
+      <label class="layer-item">
+        <input type="checkbox" id="showBumps" checked />
+        <span class="swatch-dot" style="background:#f59e0b;"></span>
+        <span>Removed Bumps</span>
+      </label>
+      <label class="layer-item">
+        <input type="checkbox" id="showTurns" checked />
+        <span class="swatch-dot" style="background:#10b981;"></span>
+        <span>Sharp Corners</span>
+      </label>
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. EMBEDDED SAMPLE DATA (KMB Route 1: ROUTE_ID=1001, ROUTE_SEQ=1)
+    // =========================================================================
+    const PRELOADED_1001 = {"type":"FeatureCollection","crs":{"type":"name","properties":{"name":"EPSG:4326"}},"features":[{"type":"Feature","geometry":{"type":"MultiLineString","coordinates":[[[114.19244251,22.34552342],[114.19257672,22.3455293],[114.19263798,22.34549282],[114.19272482,22.34541878],[114.19275931,22.34539047],[114.19290599,22.34523104],[114.19283296,22.34515055],[114.19216474,22.34514002],[114.19129919,22.34512935],[114.19125531,22.34516094],[114.1911681,22.34515901],[114.19109847,22.34515792],[114.19106852,22.34511957],[114.19000827,22.34510371]],[[114.19000827,22.34510371],[114.18900503,22.3450887],[114.18876074,22.34508065],[114.18865643,22.34507012],[114.18852077,22.34504819],[114.18787698,22.34492846],[114.18774578,22.34494013],[114.18768617,22.34492904],[114.18767606,22.34474405],[114.18768293,22.34443505],[114.18769576,22.34422063]],[[114.18769576,22.34422063],[114.18769693,22.3442011],[114.18772502,22.3440311],[114.18776713,22.34391503],[114.18784489,22.343764],[114.18796909,22.34362606],[114.18805301,22.34356499],[114.18814381,22.34350562],[114.18822797,22.34347061],[114.18830436,22.34344419],[114.18836086,22.34342412],[114.18849625,22.34339289],[114.18861885,22.34340522],[114.18901465,22.34338297],[114.1891836,22.34337238],[114.18919581,22.34337995],[114.18920448,22.34338543],[114.18922968,22.34339481],[114.18925655,22.34339793],[114.18927672,22.34339636],[114.18930359,22.34339011],[114.18932207,22.3433776],[114.1893355,22.34336511],[114.18934726,22.34335104],[114.18935902,22.34333385],[114.18936742,22.34330885],[114.1893704,22.34328836],[114.18936405,22.34324947],[114.18938834,22.34320271],[114.18940325,22.34317054],[114.18942833,22.34312891],[114.18947918,22.34308287],[114.1895538,22.34298204],[114.18959879,22.34289198],[114.18961378,22.34283997],[114.18962332,22.34278162],[114.18962877,22.34271312],[114.1896233,22.34256598],[114.18961247,22.34247803],[114.18960284,22.34239982],[114.18959564,22.34235049],[114.18959378,22.34233773],[114.18957806,22.34222993],[114.18955607,22.34207913],[114.18948129,22.34156629],[114.18942274,22.34115548],[114.18939839,22.34090917],[114.18942458,22.34085425],[114.18941405,22.34068651],[114.18936047,22.34063996],[114.18935596,22.34056981],[114.18935532,22.34056014],[114.18935523,22.34050503],[114.18940954,22.34045107],[114.18939478,22.34030706],[114.18937873,22.34012104],[114.18936375,22.33971918]],[[114.18936375,22.33971918],[114.18935407,22.33945951],[114.18934871,22.33924165],[114.18934655,22.33907851],[114.18936544,22.3388879],[114.18938849,22.33876488],[114.18942124,22.33863291],[114.18945942,22.33851494],[114.18948658,22.33843885],[114.18953362,22.33832842],[114.18961019,22.3381809],[114.18970254,22.33802102],[114.18981909,22.3378708],[114.18988595,22.33779243]],[[114.18988595,22.33779243],[114.18993028,22.33774047],[114.19003032,22.33764884],[114.19021351,22.33749679],[114.19030192,22.33743164],[114.1903126,22.33737255],[114.19036942,22.33733146],[114.19046464,22.33728136],[114.19053243,22.33728817],[114.19077331,22.33715948],[114.19094697,22.33707981],[114.19118384,22.33700076],[114.19133765,22.33695916],[114.19147148,22.33693437],[114.19180823,22.33687788],[114.19184502,22.3368025],[114.19188121,22.3367851],[114.19176726,22.33656782],[114.191709,22.3364501],[114.19154859,22.33605048],[114.1913449,22.3353428]],[[114.1913449,22.3353428],[114.19132885,22.33528705],[114.19114497,22.33460251],[114.19099294,22.33405769]],[[114.19099294,22.33405769],[114.190971,22.33397906],[114.19095348,22.33392],[114.19096039,22.33385072],[114.19093219,22.33375256],[114.19087928,22.33360525],[114.19081552,22.33347657],[114.19075751,22.33344821],[114.19073462,22.33340525],[114.19072981,22.3333948],[114.19069614,22.33334343],[114.19069337,22.33327853],[114.19058171,22.33318028],[114.19039206,22.33303434],[114.19016676,22.33286213],[114.18995293,22.33269206],[114.18987907,22.33264446],[114.18976357,22.33257904],[114.18960471,22.33251827],[114.189463,22.33247517],[114.18919807,22.33239893],[114.18897116,22.33234259],[114.18878108,22.33231276],[114.18864803,22.33230614],[114.1885126,22.33230946],[114.18830312,22.33233005],[114.18814831,22.3323471]],[[114.18814831,22.3323471],[114.18728165,22.33244254],[114.18724231,22.33248167],[114.18716273,22.33248964],[114.18715672,22.33240413],[114.18719018,22.33237125],[114.18717039,22.33219263],[114.18714564,22.33184688],[114.18711666,22.3318173],[114.18711723,22.33176175],[114.18711513,22.33169023],[114.18715057,22.33163989],[114.18710229,22.33080417],[114.18706635,22.33076697],[114.18706851,22.33069466],[114.18706952,22.33064276],[114.18709689,22.33062058],[114.18708221,22.33026474]],[[114.18708221,22.33026474],[114.18703337,22.32908167],[114.18699472,22.32905665],[114.18699353,22.32899847],[114.18696712,22.32799828]],[[114.18696712,22.32799828],[114.18694859,22.3272962],[114.18694842,22.32728978],[114.18688832,22.32728074],[114.18687232,22.32724158],[114.18684606,22.32717731],[114.18627693,22.3270921],[114.18581629,22.32701776],[114.18538509,22.32695704],[114.18530417,22.32699597],[114.18523628,22.32698299],[114.18517221,22.32697059],[114.18513403,22.32692155],[114.18429649,22.32674877],[114.18321218,22.32656951]],[[114.18321218,22.32656951],[114.18314232,22.32655796],[114.18295154,22.32653812],[114.18206631,22.32637634],[114.18200593,22.32643151],[114.18195182,22.32642261],[114.18192718,22.32641933],[114.18188064,22.3263505],[114.18053121,22.32610436]],[[114.18053121,22.32610436],[114.18026724,22.32605621],[114.18023731,22.32605075],[114.18009415,22.32602493],[114.1798794,22.32598552],[114.17960769,22.32593796],[114.17932287,22.32588629],[114.17907472,22.32584075],[114.17868477,22.32577322],[114.17862569,22.32576537],[114.17858026,22.32575731],[114.17847273,22.32573581],[114.17846348,22.32573396],[114.17841424,22.32572539],[114.17840936,22.32572453],[114.17838772,22.3257207],[114.17832463,22.32570954],[114.17773685,22.3256357],[114.17691539,22.3254886]],[[114.17691539,22.3254886],[114.17503664,22.32515215],[114.17496173,22.32513979],[114.17477303,22.32510204],[114.17471831,22.32514047],[114.17454007,22.3251105],[114.17447129,22.32504722]],[[114.17447129,22.32504722],[114.1732448,22.32482297],[114.17292217,22.32476622]],[[114.17292217,22.32476622],[114.17213241,22.32462729],[114.17208505,22.32459656],[114.17201886,22.32458242],[114.17068846,22.32436844],[114.17050806,22.32433378],[114.16997762,22.32423824],[114.16985494,22.32421732]],[[114.16985494,22.32421732],[114.16968764,22.3241888],[114.16955616,22.32416449],[114.16904283,22.32407481],[114.16880663,22.32403516],[114.16861956,22.3240019],[114.16840875,22.32394381],[114.16841307,22.32391969],[114.1684766,22.32384522],[114.16848269,22.32382761],[114.16852888,22.3236261]],[[114.16852888,22.3236261],[114.16862557,22.32320438],[114.16868474,22.32287933],[114.16875296,22.32250245],[114.16885041,22.32205073],[114.16906173,22.32097615],[114.16903252,22.3209293],[114.16905311,22.32083606],[114.16906671,22.32076855],[114.16913269,22.32066477],[114.16922788,22.32026369],[114.16940344,22.31941679],[114.16936376,22.31933819],[114.1693701,22.31930618],[114.16937701,22.31927121],[114.16944065,22.31921893],[114.16946652,22.3191089],[114.16967792,22.31809176]],[[114.16967792,22.31809176],[114.16979448,22.31753091],[114.17010475,22.3160148]],[[114.17010475,22.3160148],[114.17022261,22.31543889],[114.17016525,22.31540346],[114.17017907,22.31534988],[114.17018825,22.31530688],[114.17025592,22.31527778],[114.17037,22.31469889],[114.17034243,22.31457338],[114.17034744,22.31454777],[114.17035432,22.31451284],[114.17042402,22.31445011],[114.17051597,22.31397872],[114.17068778,22.31313862],[114.17064025,22.3130555],[114.17065395,22.31299176],[114.17066594,22.31292166],[114.17073911,22.31284902],[114.17091664,22.31192029],[114.17098647,22.31156124],[114.17104877,22.3112457]],[[114.17104877,22.3112457],[114.17105508,22.31121376],[114.17111246,22.3109231],[114.17121062,22.31041491],[114.17121954,22.31030071],[114.17125118,22.30999824],[114.17123844,22.30987092],[114.17124898,22.30971509],[114.17131179,22.3091233],[114.17131911,22.30905432],[114.17132057,22.30904061],[114.17136483,22.30856876],[114.17131889,22.30848907],[114.17132601,22.30839908],[114.17133249,22.30834757],[114.17139085,22.30830321],[114.17143749,22.30783173],[114.17145298,22.30768924],[114.17151909,22.30702575],[114.17155167,22.30672602]],[[114.17155167,22.30672602],[114.1715725,22.3065343],[114.17160846,22.30613027],[114.1716365,22.30589479],[114.17166658,22.30553861],[114.17163255,22.30545788],[114.17164241,22.3053509],[114.17165062,22.30526379],[114.17169437,22.3051937],[114.17174753,22.30440342],[114.171749,22.30437949]],[[114.171749,22.30437949],[114.1717691,22.30405168],[114.17180445,22.30335757],[114.17176401,22.30330027],[114.17176718,22.30325862],[114.1717708,22.30322286],[114.17181586,22.30318043],[114.1718496,22.30266168],[114.17194321,22.30127403],[114.17198783,22.30057499],[114.17200396,22.30039892],[114.17205866,22.29961544],[114.1720266,22.29958451],[114.17202871,22.29951558],[114.17203482,22.29946932],[114.17208442,22.29942705],[114.17211348,22.29906629],[114.17212103,22.29895207]],[[114.17212103,22.29895207],[114.1721384,22.29868927],[114.17217266,22.2982262],[114.17212459,22.29817055],[114.17212629,22.29814369],[114.17212799,22.29810261],[114.1721845,22.29806771],[114.17221315,22.29767779],[114.17225676,22.29695587],[114.17228043,22.29663026],[114.172247,22.29654834],[114.17225098,22.29649924],[114.17225318,22.29644134],[114.17228801,22.29637372],[114.17232655,22.29585373]],[[114.17232655,22.29585373],[114.17233909,22.29568464],[114.17235555,22.2955993],[114.17241419,22.29492396],[114.17237294,22.2948411],[114.17238231,22.29474249],[114.1723062,22.29473704],[114.17227969,22.29469648],[114.17224235,22.29464357],[114.17197333,22.29462108],[114.17177153,22.29460963],[114.17129102,22.2945997]],[[114.17129102,22.2945997],[114.17115666,22.29459693],[114.17112771,22.2945659],[114.17079367,22.29452138],[114.17041135,22.29450016],[114.17036256,22.29451029],[114.16975197,22.29442104],[114.16968224,22.29439941],[114.16956907,22.2943534],[114.1694875,22.29430469],[114.16942558,22.29423788],[114.16937039,22.29417021],[114.16930025,22.29415045],[114.16924864,22.29398656],[114.16921889,22.29389839],[114.16920553,22.29387013],[114.16918427,22.2938447],[114.16916423,22.29383057],[114.16914055,22.29381813],[114.16911261,22.29381304],[114.16909378,22.29381304],[114.16906949,22.293817],[114.16905127,22.29382943],[114.16903791,22.2938413],[114.16902394,22.29385712],[114.16901605,22.29387182],[114.16901179,22.2938899],[114.16901475,22.29390436],[114.16902561,22.29392379],[114.16904315,22.29394944],[114.16913381,22.29406624]]]},"properties":{"GmlID":"FB_ROUTE_LINE.1","OBJECTID":1,"ROUTE_ID":1001,"ROUTE_SEQ":1,"COMPANY_CODE":"KMB","ROUTE_NAMEE":"1","ST_STOP_ID":4001,"ST_STOP_NAMEE":"CHUK YUEN ESTATE BUS TERMINUS","ST_STOP_NAMEC":"\u7af9\u5712\u90a8\u7e3d\u7ad9","ST_STOP_NAMES":"\u7af9\u56ed\u90a8\u603b\u7ad9","ED_STOP_ID":4025,"ED_STOP_NAMEE":"STAR FERRY, HARBOUR CITY","ED_STOP_NAMEC":"\u5c16\u6c99\u5480\u78bc\u982d,\u6d77\u6e2f\u57ce","ED_STOP_NAMES":"\u5c16\u6c99\u5480\u7801\u5934,\u6d77\u6e2f\u57ce","Shape_Length":8888.25397145}}]};
+
+    // =========================================================================
+    // 2. FROM-SCRATCH GEOMETRY & MAIN-ROAD COMPARISON ALGORITHM
+    // =========================================================================
+    function toXYProj(coords) {
+      const n = coords.length;
+      let sumLon = 0, sumLat = 0;
+      for (const p of coords) { sumLon += p[0]; sumLat += p[1]; }
+      const lon0 = sumLon / n;
+      const lat0 = sumLat / n;
+      const kx = 111320.0 * Math.cos((lat0 * Math.PI) / 180.0);
+      const ky = 110540.0;
+      const xy = coords.map(p => [(p[0] - lon0) * kx, (p[1] - lat0) * ky]);
+      return { xy, proj: { lon0, lat0, kx, ky } };
+    }
+
+    function fromXY(pt, proj) {
+      return [proj.lon0 + pt[0] / proj.kx, proj.lat0 + pt[1] / proj.ky];
+    }
+
+    function dist(a, b) {
+      return Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+
+    function bearing(a, b) {
+      return ((Math.atan2(b[0] - a[0], b[1] - a[1]) * 180.0) / Math.PI + 360.0) % 360.0;
+    }
+
+    function angleDiff(b1, b2) {
+      let d = (b2 - b1 + 180.0) % 360.0;
+      if (d < 0) d += 360.0;
+      return d - 180.0;
+    }
+
+    function pointToLineSigned(p, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L = Math.hypot(dx, dy);
+      if (L < 1e-9) return { perp: 0, along: 0 };
+      const cross = dx * (p[1] - a[1]) - dy * (p[0] - a[0]);
+      const dot = dx * (p[0] - a[0]) + dy * (p[1] - a[1]);
+      return { perp: cross / L, along: dot / L };
+    }
+
+    function pointToSegDist(p, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const L2 = dx * dx + dy * dy;
+      if (L2 < 1e-12) return dist(p, a);
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    }
+
+    function lineIntersection(a1, a2, b1, b2) {
+      const dax = a2[0] - a1[0], day = a2[1] - a1[1];
+      const dbx = b2[0] - b1[0], dby = b2[1] - b1[1];
+      const denom = dax * dby - day * dbx;
+      if (Math.abs(denom) < 1e-9) return null;
+      const t = ((b1[0] - a1[0]) * dby - (b1[1] - a1[1]) * dbx) / denom;
+      const u = ((b1[0] - a1[0]) * day - (b1[1] - a1[1]) * dax) / denom;
+      return { pt: [a1[0] + t * dax, a1[1] + t * day], t, u };
+    }
+
+    function mainRoadRunBefore(xy, idx, colTol = 6.0) {
+      if (idx < 1) return { len: 0, brg: null };
+      const bRef = bearing(xy[idx - 1], xy[idx]);
+      let total = dist(xy[idx - 1], xy[idx]);
+      let k = idx - 1;
+      while (k > 0) {
+        if (Math.abs(angleDiff(bearing(xy[k - 1], xy[k]), bRef)) <= colTol) {
+          total += dist(xy[k - 1], xy[k]);
+          k--;
+        } else break;
+      }
+      return { len: total, brg: bRef };
+    }
+
+    function mainRoadRunAfter(xy, idx, colTol = 6.0) {
+      const n = xy.length;
+      if (idx >= n - 1) return { len: 0, brg: null };
+      const bRef = bearing(xy[idx], xy[idx + 1]);
+      let total = dist(xy[idx], xy[idx + 1]);
+      let k = idx + 1;
+      while (k < n - 1) {
+        if (Math.abs(angleDiff(bRef, bearing(xy[k], xy[k + 1]))) <= colTol) {
+          total += dist(xy[k], xy[k + 1]);
+          k++;
+        } else break;
+      }
+      return { len: total, brg: bRef };
+    }
+
+    /**
+     * Pass 1: Simplify sharp turns (e.g. 45°-135° intersections with corner wobbles or ramps)
+     * by intersecting the incoming straight main road and outgoing straight main road.
+     * Smooth curves and roundabouts are preserved.
+     */
+    function simplifySharpTurns(xy, cfg) {
+      let pts = xy.slice();
+      const events = [];
+      let i = 1;
+      while (i < pts.length - 2) {
+        const before = mainRoadRunBefore(pts, i);
+        if (before.len < cfg.turnMinRoadLen) { i++; continue; }
+
+        const entryDefl = Math.abs(angleDiff(before.brg, bearing(pts[i], pts[i + 1])));
+        if (entryDefl < 10.0) { i++; continue; }
+
+        let best = null;
+        const maxJ = Math.min(pts.length - 2, i + cfg.maxCornerSpan);
+        for (let j = i + 2; j <= maxJ; j++) {
+          const after = mainRoadRunAfter(pts, j);
+          if (after.len < cfg.turnMinRoadLen) continue;
+
+          const turnAngle = Math.abs(angleDiff(before.brg, after.brg));
+          if (turnAngle < cfg.minTurnDeg || turnAngle > cfg.maxTurnDeg) continue;
+
+          let clusterPath = 0;
+          for (let k = i; k < j; k++) clusterPath += dist(pts[k], pts[k + 1]);
+          if (clusterPath > cfg.maxClusterPath) continue;
+
+          // Reject smooth monotonic curves / roundabouts
+          const defls = [];
+          for (let k = i; k <= j; k++) {
+            defls.push(angleDiff(bearing(pts[k - 1], pts[k]), bearing(pts[k], pts[k + 1])));
+          }
+          const allPos = defls.every(d => d > 0);
+          const allNeg = defls.every(d => d < 0);
+          const maxDefl = Math.max(...defls.map(Math.abs));
+          if ((allPos || allNeg) && maxDefl < 35.0) continue;
+
+          const inter = lineIntersection(pts[i - 1], pts[i], pts[j], pts[j + 1]);
+          if (!inter) continue;
+          if (inter.t <= 0.05 || inter.u >= 0.95) continue;
+
+          const dI = dist(pts[i], inter.pt);
+          const dJ = dist(inter.pt, pts[j]);
+          if (dI > cfg.maxCornerDist || dJ > cfg.maxCornerDist) continue;
+
+          let maxDev = 0;
+          for (let k = i; k <= j; k++) {
+            const da = pointToSegDist(pts[k], pts[i - 1], inter.pt);
+            const db = pointToSegDist(pts[k], inter.pt, pts[j + 1]);
+            maxDev = Math.max(maxDev, Math.min(da, db));
+          }
+          if (maxDev > cfg.maxArmDev) continue;
+
+          const score = maxDev + 0.1 * (dI + dJ);
+          if (!best || score < best.score) {
+            best = { score, j, corner: inter.pt, tIn: inter.t, uOut: inter.u, turnAngle, maxDev };
+          }
+        }
+
+        if (best) {
+          const newMid = [];
+          if (best.tIn > 1.0 && dist(pts[i], best.corner) > 2.0) newMid.push(pts[i]);
+          newMid.push(best.corner);
+          if (best.uOut < 0.0 && dist(best.corner, pts[best.j]) > 2.0) newMid.push(pts[best.j]);
+
+          if (newMid.length <= (best.j - i + 1)) {
+            const removed = pts.slice(i, best.j + 1);
+            events.push({
+              type: 'turn',
+              i, j: best.j,
+              turnAngle: best.turnAngle,
+              maxDev: best.maxDev,
+              corner: best.corner,
+              removed
+            });
+            pts = pts.slice(0, i).concat(newMid, pts.slice(best.j + 1));
+            i = i + newMid.length;
+            continue;
+          }
+        }
+        i++;
+      }
+      return { pts, events };
+    }
+
+    /**
+     * Pass 2: Remove bumps ONLY by comparing the main road before (i-1 -> i)
+     * and the main road after (j -> j+1).
+     * Requires:
+     *  - Main road before & after aligned (<= roadAlignDeg)
+     *  - Bridge chord collinear with both main roads (<= bridgeAlignDeg)
+     *  - Out-and-back bump signature: same-sign entry/exit deflection (>= minEntryDefl)
+     *    and opposite-sign interior return (protects roundabouts & curves completely)
+     *  - Every dropped vertex sits laterally off the bridge chord (>= minPtOffset)
+     */
+    function removeBumps(xy, cfg) {
+      let pts = xy.slice();
+      const events = [];
+      let i = 1;
+      while (i < pts.length - 2) {
+        const before = mainRoadRunBefore(pts, i);
+        if (before.len < cfg.minRoadLen) { i++; continue; }
+
+        const entryDefl = angleDiff(before.brg, bearing(pts[i], pts[i + 1]));
+        if (Math.abs(entryDefl) < cfg.minEntryDefl) { i++; continue; }
+        const bumpSign = entryDefl > 0 ? 1 : -1;
+
+        let best = null;
+        const maxJ = Math.min(pts.length - 2, i + cfg.maxDrop + 1);
+        for (let j = i + 2; j <= maxJ; j++) {
+          const after = mainRoadRunAfter(pts, j);
+          if (after.len < cfg.minRoadLen) continue;
+
+          const exitDefl = angleDiff(bearing(pts[j - 1], pts[j]), after.brg);
+          if (Math.abs(exitDefl) < cfg.minEntryDefl) continue;
+          if ((exitDefl > 0 ? 1 : -1) !== bumpSign) continue;
+
+          const roadDiff = Math.abs(angleDiff(before.brg, after.brg));
+          if (roadDiff > cfg.roadAlignDeg) continue;
+
+          const Lbridge = dist(pts[i], pts[j]);
+          if (Lbridge < 2.0 || Lbridge > cfg.maxBridgeLen) continue;
+          const bBridge = bearing(pts[i], pts[j]);
+          const kinkIn = Math.abs(angleDiff(before.brg, bBridge));
+          const kinkOut = Math.abs(angleDiff(bBridge, after.brg));
+          if (kinkIn > cfg.bridgeAlignDeg || kinkOut > cfg.bridgeAlignDeg) continue;
+
+          // Interior must turn back with opposite sign
+          let hasOpposite = false;
+          for (let k = i + 1; k < j; k++) {
+            const d = angleDiff(bearing(pts[k - 1], pts[k]), bearing(pts[k], pts[k + 1]));
+            if (d * bumpSign < -cfg.minEntryDefl * 0.8) { hasOpposite = true; break; }
+          }
+          if (!hasOpposite) continue;
+
+          const devs = [];
+          let projOk = true;
+          let prevT = -2.0;
+          for (let k = i + 1; k < j; k++) {
+            const { perp, along } = pointToLineSigned(pts[k], pts[i], pts[j]);
+            if (along < -2.0 || along > Lbridge + 2.0 || along < prevT - 1.5) {
+              projOk = false; break;
+            }
+            prevT = along;
+            devs.push(perp);
+          }
+          if (!projOk) continue;
+
+          const absDevs = devs.map(Math.abs);
+          const minDev = Math.min(...absDevs);
+          const peakDev = Math.max(...absDevs);
+          if (minDev < cfg.minPtOffset || peakDev < cfg.minPeakOffset || peakDev > cfg.maxPeakOffset) continue;
+
+          const allPos = devs.every(d => d > 0);
+          const allNeg = devs.every(d => d < 0);
+          if (!allPos && !allNeg) continue;
+
+          const maxKink = Math.max(kinkIn, kinkOut);
+          const score = maxKink + 0.5 * roadDiff;
+          if (!best || score < best.score) {
+            best = { score, j, peakDev, roadDiff, maxKink };
+          }
+        }
+
+        if (best) {
+          const droppedPts = pts.slice(i + 1, best.j);
+          events.push({
+            type: 'bump',
+            i, j: best.j,
+            droppedCount: droppedPts.length,
+            peakDev: best.peakDev,
+            roadDiff: best.roadDiff,
+            maxKink: best.maxKink,
+            droppedPts
+          });
+          pts = pts.slice(0, i + 1).concat(pts.slice(best.j));
+          i++;
+        } else {
+          i++;
+        }
+      }
+      return { pts, events };
+    }
+
+    function cleanGeoJSON(rawGeoJSON, cfg) {
+      const cleaned = JSON.parse(JSON.stringify(rawGeoJSON));
+      const allEvents = [];
+      let origVerts = 0, cleanVerts = 0;
+
+      const features = cleaned.type === 'FeatureCollection' ? cleaned.features : [cleaned];
+      features.forEach(feat => {
+        const geom = feat.geometry;
+        if (!geom) return;
+        const isMulti = geom.type === 'MultiLineString';
+        const lines = isMulti ? geom.coordinates : (geom.type === 'LineString' ? [geom.coordinates] : []);
+
+        const newLines = lines.map((seg, sIdx) => {
+          origVerts += seg.length;
+          if (seg.length < 4) { cleanVerts += seg.length; return seg; }
+          const { xy, proj } = toXYProj(seg);
+
+          let cur = xy;
+          let turnEvents = [];
+          let bumpEvents = [];
+
+          if (cfg.enableTurns) {
+            const resT = simplifySharpTurns(cur, cfg);
+            cur = resT.pts;
+            turnEvents = resT.events;
+          }
+          if (cfg.enableBumps) {
+            const resB = removeBumps(cur, cfg);
+            cur = resB.pts;
+            bumpEvents = resB.events;
+          }
+
+          turnEvents.forEach(ev => {
+            allEvents.push({
+              type: 'turn',
+              seg: sIdx + 1,
+              turnAngle: ev.turnAngle,
+              maxDev: ev.maxDev,
+              coord: fromXY(ev.corner, proj)
+            });
+          });
+          bumpEvents.forEach(ev => {
+            const coords = ev.droppedPts.map(p => fromXY(p, proj));
+            allEvents.push({
+              type: 'bump',
+              seg: sIdx + 1,
+              droppedCount: ev.droppedCount,
+              peakDev: ev.peakDev,
+              roadDiff: ev.roadDiff,
+              maxKink: ev.maxKink,
+              coords,
+              center: coords[Math.floor(coords.length / 2)]
+            });
+          });
+
+          const outCoords = cur.map(p => fromXY(p, proj));
+          cleanVerts += outCoords.length;
+          return outCoords;
+        });
+
+        if (isMulti) geom.coordinates = newLines;
+        else if (geom.type === 'LineString') geom.coordinates = newLines[0];
+      });
+
+      return { cleaned, allEvents, origVerts, cleanVerts };
+    }
+
+    // =========================================================================
+    // 3. MAP & UI WIRING
+    // =========================================================================
+    const attributionInfo =
+		'<a target="_blank" href="https://portal.csdi.gov.hk/">&copy; 地圖版權屬香港特區政府</a><img style="width:16px;height:16px;" src="https://api.hkmapservice.gov.hk/mapapi/landsdlogo.jpg" />';
+	const BASEMAPS = {
+      street: L.tileLayer('https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/{z}/{x}/{y}.png', {
+        maxZoom: 20, attribution: attributionInfo
+      }),
+      sat: L.tileLayer('https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/imagery/WGS84/{z}/{x}/{y}.png', {
+        maxZoom: 20, attribution: attributionInfo
+      })
+    };
+	const label = L.tileLayer('https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/WGS84/{z}/{x}/{y}.png', {
+		maxZoom: 20, attribution: attributionInfo,
+	});
+
+    const map = L.map('map', { center: [22.325, 114.18], zoom: 14, layers: [BASEMAPS.street, label] });
+    let activeBasemap = BASEMAPS.street;
+
+    const origLayer = L.layerGroup().addTo(map);
+    const cleanLayer = L.layerGroup().addTo(map);
+    const bumpLayer = L.layerGroup().addTo(map);
+    const turnLayer = L.layerGroup().addTo(map);
+
+    let currentRaw = null;
+    let currentCleaned = null;
+
+    const DEFAULTS = {
+      enableTurns: true,
+      enableBumps: true,
+      minTurnDeg: 45,
+      maxTurnDeg: 135,
+      maxCornerSpan: 6,
+      maxArmDev: 12,
+      maxDrop: 6,
+      roadAlignDeg: 12,
+      bridgeAlignDeg: 10,
+      minRoadLen: 16,
+      minEntryDefl: 12,
+      maxPeakOffset: 12
+    };
+
+    function getConfig() {
+      return {
+        enableTurns: document.getElementById('enableTurns').checked,
+        enableBumps: document.getElementById('enableBumps').checked,
+        minTurnDeg: Number(document.getElementById('minTurnDeg').value),
+        maxTurnDeg: Number(document.getElementById('maxTurnDeg').value),
+        turnMinRoadLen: 15.0,
+        maxCornerSpan: Number(document.getElementById('maxCornerSpan').value),
+        maxCornerDist: 35.0,
+        maxArmDev: Number(document.getElementById('maxArmDev').value),
+        maxClusterPath: 55.0,
+        maxDrop: Number(document.getElementById('maxDrop').value),
+        roadAlignDeg: Number(document.getElementById('roadAlignDeg').value),
+        bridgeAlignDeg: Number(document.getElementById('bridgeAlignDeg').value),
+        minRoadLen: Number(document.getElementById('minRoadLen').value),
+        minEntryDefl: Number(document.getElementById('minEntryDefl').value),
+        minPtOffset: 0.5,
+        minPeakOffset: 1.0,
+        maxPeakOffset: Number(document.getElementById('maxPeakOffset').value),
+        maxBridgeLen: 80.0
+      };
+    }
+
+    function syncLabels() {
+      document.getElementById('valMinTurn').textContent = document.getElementById('minTurnDeg').value + '°';
+      document.getElementById('valMaxTurn').textContent = document.getElementById('maxTurnDeg').value + '°';
+      document.getElementById('valCornerSpan').textContent = document.getElementById('maxCornerSpan').value;
+      document.getElementById('valArmDev').textContent = document.getElementById('maxArmDev').value + ' m';
+      document.getElementById('valMaxDrop').textContent = document.getElementById('maxDrop').value;
+      document.getElementById('valRoadAlign').textContent = document.getElementById('roadAlignDeg').value + '°';
+      document.getElementById('valBridgeAlign').textContent = document.getElementById('bridgeAlignDeg').value + '°';
+      document.getElementById('valMinRoadLen').textContent = document.getElementById('minRoadLen').value + ' m';
+      document.getElementById('valMinEntry').textContent = document.getElementById('minEntryDefl').value + '°';
+      document.getElementById('valMaxPeak').textContent = document.getElementById('maxPeakOffset').value + ' m';
+    }
+
+    function setStatus(msg, cls = 'info') {
+      const el = document.getElementById('statusMsg');
+      el.textContent = msg;
+      el.className = 'status ' + cls;
+    }
+
+    function renderRoute(fitBounds = false) {
+      if (!currentRaw) return;
+      const cfg = getConfig();
+      const { cleaned, allEvents, origVerts, cleanVerts } = cleanGeoJSON(currentRaw, cfg);
+      currentCleaned = cleaned;
+
+      origLayer.clearLayers();
+      cleanLayer.clearLayers();
+      bumpLayer.clearLayers();
+      turnLayer.clearLayers();
+
+      const origGeo = L.geoJSON(currentRaw, {
+        style: { color: '#f43f5e', weight: 4, opacity: 0.75, dashArray: '6, 6' }
+      }).addTo(origLayer);
+
+      L.geoJSON(cleaned, {
+        style: { color: '#38bdf8', weight: 3.5, opacity: 0.95 }
+      }).addTo(cleanLayer);
+
+      let bumpCount = 0, turnCount = 0;
+      const logEl = document.getElementById('eventLog');
+      logEl.innerHTML = '';
+
+      allEvents.forEach(ev => {
+        if (ev.type === 'bump') {
+          bumpCount++;
+          ev.coords.forEach(c => {
+            L.circleMarker([c[1], c[0]], {
+              radius: 5, color: '#78350f', weight: 1.5, fillColor: '#f59e0b', fillOpacity: 0.9
+            }).bindPopup(
+              `<strong>Removed Bump (Seg ${ev.seg})</strong><br/>Dropped: ${ev.droppedCount} pts<br/>Peak offset: ${ev.peakDev.toFixed(2)} m<br/>Road diff: ${ev.roadDiff.toFixed(1)}° | Kink: ${ev.maxKink.toFixed(1)}°`
+            ).addTo(bumpLayer);
+          });
+          const item = document.createElement('div');
+          item.className = 'log-item';
+          item.innerHTML = `<span>Seg ${ev.seg}: −${ev.droppedCount} pts (peak ${ev.peakDev.toFixed(1)}m, Δ${ev.roadDiff.toFixed(1)}°)</span><span class="log-tag bump">BUMP</span>`;
+          item.addEventListener('click', () => map.setView([ev.center[1], ev.center[0]], 18));
+          logEl.appendChild(item);
+        } else {
+          turnCount++;
+          L.circleMarker([ev.coord[1], ev.coord[0]], {
+            radius: 7, color: '#064e3b', weight: 2, fillColor: '#10b981', fillOpacity: 0.95
+          }).bindPopup(
+            `<strong>Simplified Sharp Turn (Seg ${ev.seg})</strong><br/>Turn angle: ${ev.turnAngle.toFixed(1)}°<br/>Max arm dev: ${ev.maxDev.toFixed(2)} m<br/>Corner: ${ev.coord[1].toFixed(6)}, ${ev.coord[0].toFixed(6)}`
+          ).addTo(turnLayer);
+          const item = document.createElement('div');
+          item.className = 'log-item turn';
+          item.innerHTML = `<span>Seg ${ev.seg}: ${ev.turnAngle.toFixed(1)}° corner (dev ${ev.maxDev.toFixed(1)}m)</span><span class="log-tag turn">TURN</span>`;
+          item.addEventListener('click', () => map.setView([ev.coord[1], ev.coord[0]], 18));
+          logEl.appendChild(item);
+        }
+      });
+
+      document.getElementById('statVerts').textContent = `${origVerts} → ${cleanVerts}`;
+      document.getElementById('statBumps').textContent = String(bumpCount);
+      document.getElementById('statTurns').textContent = String(turnCount);
+
+      if (fitBounds) {
+        const b = origGeo.getBounds();
+        if (b.isValid()) map.fitBounds(b, { padding: [24, 24] });
+      }
+    }
+
+    async function fetchFromCSDI() {
+      const routeId = document.getElementById('routeId').value.trim();
+      const routeSeq = document.getElementById('routeSeq').value.trim();
+      if (!routeId || !routeSeq) {
+        setStatus('Please enter both ROUTE_ID and ROUTE_SEQ.', 'err');
+        return;
+      }
+      const filterXml = `<Filter><And><PropertyIsEqualTo><PropertyName>ROUTE_ID</PropertyName><Literal>${routeId}</Literal></PropertyIsEqualTo><PropertyIsEqualTo><PropertyName>ROUTE_SEQ</PropertyName><Literal>${routeSeq}</Literal></PropertyIsEqualTo></And></Filter>`;
+      const url = `https://portal.csdi.gov.hk/server/services/common/td_rcd_1638844988873_41214/MapServer/WFSServer?service=wfs&request=GetFeature&typenames=FB_ROUTE_LINE&outputFormat=geojson&count=1&filter=${encodeURIComponent(filterXml)}`;
+
+      setStatus(`Fetching ROUTE_ID=${routeId}, ROUTE_SEQ=${routeSeq} from CSDI...`, 'info');
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        if (!json.features || json.features.length === 0) {
+          setStatus(`No feature returned for ROUTE_ID=${routeId}, ROUTE_SEQ=${routeSeq}.`, 'err');
+          return;
+        }
+        currentRaw = json;
+        const props = json.features[0].properties || {};
+        document.getElementById('routeLabel').textContent = props.ROUTE_NAMEE ? `${props.ROUTE_NAMEE} (${routeId})` : `Route ${routeId}`;
+        setStatus(`Loaded ROUTE_ID=${routeId}, SEQ=${routeSeq} from CSDI.`, 'ok');
+        renderRoute(true);
+      } catch (err) {
+        setStatus(`CSDI fetch failed (${err.message}). You can use Preloaded 1001 or Upload GeoJSON.`, 'err');
+      }
+    }
+
+    function loadPreloaded() {
+      currentRaw = PRELOADED_1001;
+      document.getElementById('routeId').value = '1001';
+      document.getElementById('routeSeq').value = '1';
+      document.getElementById('routeLabel').textContent = 'KMB 1 (1001)';
+      setStatus('Loaded preloaded KMB Route 1 (1001.json).', 'ok');
+      renderRoute(true);
+    }
+
+    // Event listeners
+    document.getElementById('fetchBtn').addEventListener('click', fetchFromCSDI);
+    document.getElementById('loadSampleBtn').addEventListener('click', loadPreloaded);
+
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          currentRaw = parsed;
+          document.getElementById('routeLabel').textContent = file.name;
+          setStatus(`Loaded ${file.name}.`, 'ok');
+          renderRoute(true);
+        } catch (err) {
+          setStatus(`Invalid JSON file: ${err.message}`, 'err');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById('downloadBtn').addEventListener('click', () => {
+      if (!currentCleaned) return;
+      const blob = new Blob([JSON.stringify(currentCleaned, null, 2)], { type: 'application/geo+json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `route_${document.getElementById('routeId').value || 'cleaned'}_v3.geojson`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      Object.entries(DEFAULTS).forEach(([k, v]) => {
+        const el = document.getElementById(k);
+        if (!el) return;
+        if (el.type === 'checkbox') el.checked = v;
+        else el.value = v;
+      });
+      syncLabels();
+      renderRoute(false);
+    });
+
+    ['enableTurns', 'enableBumps', 'minTurnDeg', 'maxTurnDeg', 'maxCornerSpan', 'maxArmDev',
+     'maxDrop', 'roadAlignDeg', 'bridgeAlignDeg', 'minRoadLen', 'minEntryDefl', 'maxPeakOffset'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        syncLabels();
+        renderRoute(false);
+      });
+    });
+
+    document.getElementById('basemapSelect').addEventListener('change', (e) => {
+      map.removeLayer(activeBasemap);
+      activeBasemap = BASEMAPS[e.target.value] || BASEMAPS.street;
+      activeBasemap.addTo(map);
+    });
+
+    const layerMap = { showOrig: origLayer, showClean: cleanLayer, showBumps: bumpLayer, showTurns: turnLayer };
+    Object.entries(layerMap).forEach(([id, lyr]) => {
+      document.getElementById(id).addEventListener('change', (e) => {
+        if (e.target.checked) lyr.addTo(map);
+        else map.removeLayer(lyr);
+      });
+    });
+
+    document.getElementById('bookmarkChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      map.setView([Number(btn.dataset.lat), Number(btn.dataset.lng)], Number(btn.dataset.zoom));
+    });
+
+    // Initialize
+    syncLabels();
+    loadPreloaded();
+  </script>
+</body>
+</html>
