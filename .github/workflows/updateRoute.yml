@@ -4,8 +4,52 @@ on:
   schedule:
     - cron: '12 22 * * *'
 jobs:
+  check:
+    name: Check for newer workflow runs
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: none
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check for a newer run
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != "schedule" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          now_epoch=$(date -u +%s)
+          today_cron_epoch=$(date -u -d "$(date -u +%F) 22:12:00" +%s)
+          if (( now_epoch < today_cron_epoch )); then
+            cron_epoch=$((today_cron_epoch - 86400))
+          else
+            cron_epoch=$today_cron_epoch
+          fi
+          cron_time=$(date -u -d "@$cron_epoch" +%Y-%m-%dT%H:%M:%SZ)
+
+          newer_runs=$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/actions/runs" \
+            -f per_page=100 \
+            --jq ".workflow_runs[] | select(.path | startswith(\".github/workflows/updateRoute.yml\")) | select(.id != ${GITHUB_RUN_ID} and .created_at >= \"${cron_time}\" and .created_at <= \"${now}\") | .id")
+
+          if [[ -n "$newer_runs" ]]; then
+            echo "A workflow run started after the latest cron time ($cron_time); skipping this delayed scheduled run."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
   update:
     name: Update Route Data
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
