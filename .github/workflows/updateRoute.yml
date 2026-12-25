@@ -18,11 +18,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != "schedule" ]]; then
-            echo "should_run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           now_epoch=$(date -u +%s)
           today_cron_epoch=$(date -u -d "$(date -u +%F) 22:12:00" +%s)
@@ -33,7 +28,7 @@ jobs:
           fi
           cron_time=$(date -u -d "@$cron_epoch" +%Y-%m-%dT%H:%M:%SZ)
 
-          newer_runs=$(gh api --paginate \
+          newer_runs=$(gh api --paginate --method GET \
             "repos/${GITHUB_REPOSITORY}/actions/runs" \
             -f per_page=100 \
             --jq ".workflow_runs[] | select(.path | startswith(\".github/workflows/updateRoute.yml\")) | select(.id != ${GITHUB_RUN_ID} and .created_at >= \"${cron_time}\" and .created_at <= \"${now}\") | .id")
@@ -52,77 +47,4 @@ jobs:
     if: needs.check.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup node env
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      # http://man7.org/linux/man-pages/man1/date.1.html
-      - name: Get Date
-        id: get-date
-        run: |
-          echo "date=$(/bin/date -u "+%Y%m%d")" >> $GITHUB_OUTPUT
-        shell: bash
-
-      - name: Load cache - stop data
-        uses: actions/cache/restore@v6
-        with:
-          path: cache
-          key: stop-data-${{ steps.get-date.outputs.date }}
-          restore-keys: stop-data
-
-      - name: Load cache - gtfs data
-        uses: actions/cache/restore@v6
-        with:
-          path: gtfs
-          key: gtfs-data-${{ steps.get-date.outputs.date }}
-          restore-keys: gtfs-data
-
-      - name: Install dependencies
-        run: |
-          npm install
-
-      - name: Update Route Data
-        run: |
-          npm run update-route
-
-      - name: Merge Route Data with GTFS
-        run: |
-          npm run merge-route
-
-      - name: Generate sitemap
-        run: |
-          npm run generate-sitemap
-
-      - name: Commit and Push data
-        id: auto-commit-action
-        uses: stefanzweifel/git-auto-commit-action@v7
-        with:
-          commit_message: Update Route data
-          file_pattern: 'public/api/route/** public/api/joint.json public/sitemap.xml'
-          #commit_author: Actions <github-actions[bot]@users.noreply.github.com>
-
-      - name: Send Telegram Notification
-        if: steps.auto-commit-action.outputs.changes_detected == 'true'
-        run: npm run send-tg-noti
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TELEGRAM_TOPIC_ID: ${{ vars.TELEGRAM_TOPIC_ID }}
-          GITHUB_RUN_ID: $GITHUB_RUN_ID
-
-      - name: Cache GMB Route data
-        if: always() && !cancelled() && env.updateCache == 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: cache
-          key: stop-data-${{ steps.get-date.outputs.date }}-2
-
-      - name: Update Stop Name on exception
-        if: failure() && env.runUpdateStopName == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run updateStopName.yml -f reRunId=$GITHUB_RUN_ID
+      - run: echo 'COMPLETE'
